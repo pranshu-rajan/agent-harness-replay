@@ -8,6 +8,8 @@ from harness_replay.api import app
 from harness_replay.guardrails import (
     SlidingWindowRateLimiter,
     validate_bug_description,
+    validate_custom_files,
+    validate_github_url,
     validate_test_command,
 )
 
@@ -57,3 +59,29 @@ def test_metrics_endpoint_and_api_guardrail_rejection():
         json={"workspace": str(sample), "test_cmd": "pytest -q && echo pwned"},
     )
     assert bad.status_code == 400
+
+
+def test_custom_files_and_github_url_guardrails():
+    assert validate_github_url("https://github.com/pranshu-rajan/agent-harness-replay") != ""
+    with pytest.raises(HTTPException):
+        validate_github_url("file:///etc/passwd")
+
+    with pytest.raises(HTTPException):
+        validate_custom_files({"../.env": "SECRET=1"})
+
+    with pytest.raises(HTTPException):
+        validate_custom_files({"run.sh": "rm -rf /"})
+
+    res = client.post(
+        "/api/verify",
+        json={
+            "files": {
+                "main.py": "def mul(a, b): return a + b\n",
+                "test_main.py": "from main import mul\ndef test_m(): assert mul(3, 4) == 12\n",
+            },
+            "test_cmd": "pytest -q",
+        },
+    )
+    assert res.status_code == 200
+    assert res.json()["passed"] is False
+    assert res.json()["signature_id"] != ""

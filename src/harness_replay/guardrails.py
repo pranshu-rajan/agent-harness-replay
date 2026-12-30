@@ -26,6 +26,52 @@ _ALLOWED_CMD_PREFIXES = (
 )
 
 
+_ALLOWED_EXTENSIONS = {".py", ".cpp", ".cc", ".c", ".h", ".hpp", ".txt"}
+_GITHUB_URL_RE = re.compile(
+    r"^https://github\.com/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+(?:\.git)?/?$"
+)
+
+
+def validate_github_url(url: str) -> str:
+    """Ensure only valid public https://github.com/owner/repo URLs are accepted."""
+    cleaned = url.strip()
+    if not cleaned:
+        return ""
+    if not _GITHUB_URL_RE.match(cleaned):
+        raise HTTPException(
+            status_code=400,
+            detail="Invalid GitHub URL. Use format: https://github.com/owner/repo",
+        )
+    return cleaned
+
+
+def validate_custom_files(files: dict[str, str]) -> dict[str, str]:
+    """Validate uploaded/pasted source files for size, count, and safe relative paths."""
+    if not files:
+        raise HTTPException(status_code=400, detail="No files provided.")
+    if len(files) > 10:
+        raise HTTPException(status_code=400, detail="Maximum 10 files allowed per run.")
+
+    cleaned: dict[str, str] = {}
+    for raw_name, content in files.items():
+        name = raw_name.strip().replace("\\", "/").lstrip("/")
+        if not name or ".." in name.split("/") or name.startswith("."):
+            raise HTTPException(status_code=400, detail=f"Invalid filename: {raw_name}")
+        ext = "." + name.rsplit(".", 1)[-1].lower() if "." in name else ""
+        if ext not in _ALLOWED_EXTENSIONS:
+            raise HTTPException(
+                status_code=400,
+                detail=f"Unsupported file extension for '{name}'. Allowed: {', '.join(sorted(_ALLOWED_EXTENSIONS))}",
+            )
+        if len(content) > 25_000:
+            raise HTTPException(
+                status_code=400,
+                detail=f"File '{name}' exceeds 25,000 character limit.",
+            )
+        cleaned[name] = content
+    return cleaned
+
+
 def validate_bug_description(text: str) -> str:
     """Validate and sanitize user-supplied bug descriptions against prompt injection."""
     cleaned = text.strip()

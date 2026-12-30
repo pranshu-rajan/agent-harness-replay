@@ -7,10 +7,20 @@ import ReplayVault from './components/ReplayVault.jsx'
 
 const API_BASE = import.meta.env.VITE_API_URL || ''
 
+const DEFAULT_CODE = `def multiply(a: int, b: int) -> int:
+    return a + b  # BUG: adds instead of multiplies`
+
+const DEFAULT_TEST = `from main import multiply
+
+def test_multiply():
+    assert multiply(3, 4) == 12`
+
 export default function App() {
   const [health, setHealth] = useState(null)
   const [theme, setTheme] = useState(() => localStorage.getItem('hr_theme') || 'dark')
   const [devMode, setDevMode] = useState(false)
+  const [sourceMode, setSourceMode] = useState('demo') // 'demo' | 'paste' | 'github'
+
   const [workspace, setWorkspace] = useState('sample_workspace')
   const [testCmd, setTestCmd] = useState('pytest -q')
   const [bugDescription, setBugDescription] = useState(
@@ -18,6 +28,13 @@ export default function App() {
   )
   const [model, setModel] = useState('openai/gpt-oss-120b')
   const [apiKey, setApiKey] = useState('')
+
+  const [customFileName, setCustomFileName] = useState('main.py')
+  const [customCode, setCustomCode] = useState(DEFAULT_CODE)
+  const [customTestName, setCustomTestName] = useState('test_main.py')
+  const [customTest, setCustomTest] = useState(DEFAULT_TEST)
+  const [githubUrl, setGithubUrl] = useState('')
+
   const [busy, setBusy] = useState(false)
   const [activeResult, setActiveResult] = useState(null)
   const [clusters, setClusters] = useState([])
@@ -54,14 +71,29 @@ export default function App() {
     refreshData()
   }, [])
 
+  const buildPayloadExtras = () => {
+    if (sourceMode === 'paste') {
+      const files = { [customFileName.trim() || 'main.py']: customCode }
+      if (customTest.trim()) {
+        files[customTestName.trim() || 'test_main.py'] = customTest
+      }
+      return { files, github_url: '' }
+    }
+    if (sourceMode === 'github') {
+      return { files: null, github_url: githubUrl.trim() }
+    }
+    return { files: null, github_url: '' }
+  }
+
   const runVerify = async () => {
     setBusy(true)
     setError('')
     try {
+      const extras = buildPayloadExtras()
       const res = await fetch(`${API_BASE}/api/verify`, {
         method: 'POST',
         headers: headers(),
-        body: JSON.stringify({ workspace, test_cmd: testCmd }),
+        body: JSON.stringify({ workspace, test_cmd: testCmd, ...extras }),
       })
       const data = await res.json()
       if (!res.ok) throw new Error(data.detail || 'Verification failed')
@@ -77,6 +109,7 @@ export default function App() {
     setBusy(true)
     setError('')
     try {
+      const extras = buildPayloadExtras()
       const res = await fetch(`${API_BASE}/api/fix`, {
         method: 'POST',
         headers: headers(),
@@ -86,6 +119,7 @@ export default function App() {
           test_cmd: testCmd,
           max_attempts: 3,
           model,
+          ...extras,
         }),
       })
       const data = await res.json()
@@ -139,6 +173,19 @@ export default function App() {
       <HeroWorkbench
         theme={theme}
         devMode={devMode}
+        sourceMode={sourceMode}
+        setSourceMode={(m) => {
+          setSourceMode(m)
+          setActiveResult(null)
+          setError('')
+          if (m === 'paste' && bugDescription.includes('sum_inclusive')) {
+            setBugDescription('multiply adds instead of multiplying.')
+          } else if (m === 'demo' && bugDescription.includes('multiply')) {
+            setBugDescription(
+              'The sum_inclusive function gives the wrong total because it stops one number too early.'
+            )
+          }
+        }}
         workspace={workspace}
         setWorkspace={setWorkspace}
         testCmd={testCmd}
@@ -149,6 +196,16 @@ export default function App() {
         setModel={setModel}
         apiKey={apiKey}
         setApiKey={setApiKey}
+        customFileName={customFileName}
+        setCustomFileName={setCustomFileName}
+        customCode={customCode}
+        setCustomCode={setCustomCode}
+        customTestName={customTestName}
+        setCustomTestName={setCustomTestName}
+        customTest={customTest}
+        setCustomTest={setCustomTest}
+        githubUrl={githubUrl}
+        setGithubUrl={setGithubUrl}
         busy={busy}
         activeResult={activeResult}
         error={error}
