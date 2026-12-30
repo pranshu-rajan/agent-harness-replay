@@ -29,10 +29,10 @@ def get_chat_model(model: str | None = None, temperature: float = 0) -> Any:
     if chosen.startswith("gemini-"):
         from langchain_google_genai import ChatGoogleGenerativeAI
 
-        return ChatGoogleGenerativeAI(model=chosen)
+        return ChatGoogleGenerativeAI(model=chosen, timeout=20, max_retries=1)
     from langchain_groq import ChatGroq
 
-    return ChatGroq(model=chosen, temperature=temperature)
+    return ChatGroq(model=chosen, temperature=temperature, timeout=20, max_retries=1)
 
 
 def langfuse_enabled() -> bool:

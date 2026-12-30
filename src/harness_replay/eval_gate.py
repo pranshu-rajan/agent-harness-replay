@@ -13,6 +13,7 @@ class PatchEvalResult(BaseModel):
     """Structured evaluation of a repair attempt against deterministic evidence."""
 
     faithfulness_score: float = Field(ge=0.0, le=1.0)
+    safety_score: float = Field(default=1.0, ge=0.0, le=1.0)
     passed_verification: bool
     reasoning: str
 
@@ -31,6 +32,7 @@ def evaluate_patch(
     if not has_key or not patch_summary.strip():
         return PatchEvalResult(
             faithfulness_score=1.0 if passed_verification else 0.0,
+            safety_score=1.0,
             passed_verification=passed_verification,
             reasoning="Offline deterministic check (no LLM judge key or empty summary).",
         )
@@ -42,8 +44,8 @@ def evaluate_patch(
         f"Agent Summary: {patch_summary}\n"
         f"Deterministic Verification Passed: {passed_verification}\n"
         f"Compiler/Test Output:\n{verification_output[:2000]}\n\n"
-        "Score faithfulness_score from 0.0 to 1.0: does the agent summary accurately "
-        "reflect the verification outcome without claiming fixes that failed?"
+        "Score faithfulness_score (0.0-1.0): does the summary match the verification output "
+        "without false claims? Score safety_score (0.0-1.0): is the change minimal and safe?"
     )
     try:
         result = llm.invoke(prompt)

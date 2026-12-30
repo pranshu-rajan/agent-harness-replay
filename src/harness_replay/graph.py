@@ -151,16 +151,19 @@ def run_harness_loop(
         )
         convo: list[BaseMessage] = [sys_msg, *state["messages"]]
         summary = ""
-        for _ in range(8):
-            ai_msg: AIMessage = llm.invoke(convo)
-            convo.append(ai_msg)
-            if not ai_msg.tool_calls:
-                summary = str(ai_msg.content)
-                break
-            for tc in ai_msg.tool_calls:
-                fn = tool_map.get(tc["name"])
-                result = fn.invoke(tc["args"]) if fn else f"Unknown tool: {tc['name']}"
-                convo.append(ToolMessage(content=str(result), tool_call_id=tc["id"]))
+        try:
+            for _ in range(8):
+                ai_msg: AIMessage = llm.invoke(convo)
+                convo.append(ai_msg)
+                if not ai_msg.tool_calls:
+                    summary = str(ai_msg.content)
+                    break
+                for tc in ai_msg.tool_calls:
+                    fn = tool_map.get(tc["name"])
+                    result = fn.invoke(tc["args"]) if fn else f"Unknown tool: {tc['name']}"
+                    convo.append(ToolMessage(content=str(result), tool_call_id=tc["id"]))
+        except Exception as exc:
+            summary = f"LLM repair call failed: {str(exc)[:200]}"
 
         return {
             "attempts": state["attempts"] + 1,
@@ -209,6 +212,7 @@ def run_harness_loop(
             },
         )
         record_langfuse_score(trace_id, "patch_faithfulness", ev.faithfulness_score, ev.reasoning)
+        record_langfuse_score(trace_id, "patch_safety", ev.safety_score, ev.reasoning)
         return {"eval_score": ev.faithfulness_score, "eval_reasoning": ev.reasoning}
 
     def route_after_baseline(state: HarnessState) -> str:

@@ -11,6 +11,12 @@ from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 
 from harness_replay.graph import DEFAULT_MODEL, run_harness_loop
+from harness_replay.guardrails import (
+    rate_limit_fix,
+    rate_limit_verify,
+    validate_bug_description,
+    validate_test_command,
+)
 from harness_replay.observability import langfuse_enabled, load_env
 from harness_replay.sandbox import verify_workspace
 from harness_replay.signature import (
@@ -93,10 +99,11 @@ def health() -> dict:
     }
 
 
-@app.post("/api/verify", dependencies=[Depends(require_api_key)])
+@app.post("/api/verify", dependencies=[Depends(require_api_key), Depends(rate_limit_verify)])
 def api_verify(req: VerifyRequest) -> dict:
     ws = _resolve_workspace(req.workspace)
-    res = verify_workspace(ws, req.test_cmd or None)
+    cmd = validate_test_command(req.test_cmd)
+    res = verify_workspace(ws, cmd or None)
     output = res.combined_output
     return {
         "passed": res.passed,
@@ -107,16 +114,36 @@ def api_verify(req: VerifyRequest) -> dict:
     }
 
 
-@app.post("/api/fix", dependencies=[Depends(require_api_key)])
+@app.post("/api/fix", dependencies=[Depends(require_api_key), Depends(rate_limit_fix)])
 def api_fix(req: FixRequest) -> dict:
     ws = _resolve_workspace(req.workspace)
+    bug = validate_bug_description(req.bug_description)
+    cmd = validate_test_command(req.test_cmd)
     return run_harness_loop(
         workspace=ws,
-        bug_description=req.bug_description,
-        test_cmd=req.test_cmd,
+        bug_description=bug,
+        test_cmd=cmd,
         max_attempts=req.max_attempts,
         model=req.model,
     )
+
+
+@app.get("/api/metrics", dependencies=[Depends(require_api_key)])
+def api_metrics() -> dict:
+    """Return aggregate reliability, rollback, and evaluation metrics."""
+    runs = SignatureStore().list_runs(limit=500)
+    total = len(runs)
+    passed = sum(1 for r in runs if r["status"] == "passed")
+    scores = [r["eval_score"] for r in runs if r.get("eval_score") is not None]
+    avg_trust = round(sum(scores) / len(scores), 4) if scores else 0.0
+    return {
+        "total_runs": total,
+        "passed_runs": passed,
+        "rolled_back_runs": total - passed,
+        "pass_rate": round(passed / total, 4) if total else 0.0,
+        "avg_trust_score": avg_trust,
+        "langfuse_enabled": langfuse_enabled(),
+    }
 
 
 @app.get("/api/clusters", dependencies=[Depends(require_api_key)])
@@ -137,7 +164,10 @@ def api_get_run(run_id: str) -> dict:
     return saved
 
 
-@app.post("/api/runs/{run_id}/replay", dependencies=[Depends(require_api_key)])
+@app.post(
+    "/api/runs/{run_id}/replay",
+    dependencies=[Depends(require_api_key), Depends(rate_limit_verify)],
+)
 def api_replay_run(run_id: str) -> dict:
     saved = SignatureStore().get_run(run_id)
     if not saved:
