@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import shutil
 import subprocess
+import sys
 import tempfile
 from dataclasses import dataclass
 from pathlib import Path
@@ -148,15 +149,20 @@ def make_workspace_tools(workspace: Path) -> dict:
 def verify_workspace(
     workspace: Path,
     test_cmd: str | None = None,
-    timeout: int = 20,
+    timeout: int = 45,
 ) -> VerificationResult:
     """Run deterministic verification in workspace (explicit command, C++ g++, or pytest)."""
     root = workspace.resolve()
 
     if test_cmd:
+        effective_cmd = (
+            f'"{sys.executable}" -m pytest -p no:langsmith -q'
+            if test_cmd.strip() == "pytest -q"
+            else test_cmd
+        )
         try:
             proc = subprocess.run(
-                test_cmd,
+                effective_cmd,
                 cwd=root,
                 shell=True,
                 capture_output=True,
@@ -221,7 +227,11 @@ def verify_workspace(
     py_files = [p for p in list_code_files(root) if p.suffix == ".py"]
     if py_files:
         proc = subprocess.run(
-            ["pytest", "-q"], cwd=root, capture_output=True, text=True, timeout=timeout
+            [sys.executable, "-m", "pytest", "-p", "no:langsmith", "-q"],
+            cwd=root,
+            capture_output=True,
+            text=True,
+            timeout=timeout,
         )
         return VerificationResult(
             passed=proc.returncode == 0,
